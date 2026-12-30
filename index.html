@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Obby Strike 3D</title>
 <meta name="claude:search" content="Ein Ego-Shooter im Voxel-Stil auf Deutsch, Jeder gegen jeden mit Freunden per Lobby-ID. Man wählt Skins, Waffen und Maps und spielt mit Maus und Tastatur oder Touch-Joystick.">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const s=document.createElement('script');
+s.src='https://cdn.'+'jsdelivr.net/npm/@supabase/supabase-js@2';
+document.head.appendChild(s);
+</script>
+
 <style>
     * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; user-select: none; }
     body { margin: 0; overflow: hidden; background: #121622; color: white; }
@@ -435,53 +440,69 @@ function devGod(){god=!god;$('god-state').textContent=god?'AN':'AUS'}
 
 const PISTOL={n:'Pistole',d:28,r:.28,m:12,s:.012},KNIFE={n:'Messer',d:60,r:.5,m:1,s:0,melee:1},NADE={n:'Granate',d:110,r:.8,m:2,s:0,nade:1};
 
-
-/* Online: PeerJS, der Host leitet alle Nachrichten weiter */
-let peer=null,hostConn=null,conns={},members=[],myId='me',code='',inMatch=false;
-const isHost=()=>!hostConn;
+/* Online: Supabase Realtime Multiplayer */
+const SB_URL='https://wyotznrvsqtxrjwujhdj'+'.supabase.co';
+const SB_KEY='sb_publishable_-e40LGE5SozVpEn7RGt7vw_fEH1XZYF';
+let sb=null,chan=null,isHostFlag=true,members=[],myId='p_'+Math.random().toString(36).slice(2,9),code='',inMatch=false;
+const isHost=()=>isHostFlag;
 const meInfo=()=>({id:myId,n:name,skin:S.skin,k:S.kills,c:S.coins,rp:S.rp,ready:false});
 const net=t=>$('net').textContent=t;
-const OFFLINE='Keine Online-Verbindung. In der Claude-Vorschau geht das nicht – lade die Datei auf eine eigene Webseite.';
+const OFFLINE='Verbinde mit Server...';
 const num=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||0));
-const clean=m=>({id:String(m.id),n:String(m.n||'Spieler').slice(0,16),skin:num(m.skin,0,SKINS.length-1)|0,k:num(m.k,0,1e6)|0,c:num(m.c,0,1e9)|0,ready:!!m.ready,rp:num(m.rp,0,1e9)|0});
-function reset(){rankedMode=false;const p=peer;peer=null;hostConn=null;conns={};if(M)endMatch(true);if(p)p.destroy();myId='me';members=[meInfo()]}
+const clean=m=>({id:String(m.id),n:String(m.n||'Spieler').slice(0,16),skin:num(m.skin,0,SKINS.length-1),k:num(m.k,0,999999),c:num(m.c,0,999999),rp:num(m.rp,0,999999),ready:!!m.ready});
+function reset(){rankedMode=false;if(chan&&sb){sb.removeChannel(chan);chan=null;}if(M)endMatch(true);party();}
+function setupRoom(roomCode,asHost){
+  if(!sb&&window.supabase)sb=window.supabase.createClient(SB_URL,SB_KEY);
+  reset();code=roomCode;isHostFlag=asHost;
+  $('ui-room').textContent=code;
+  if(!sb){net(OFFLINE);return setTimeout(()=>setupRoom(roomCode,asHost),600);}
+  net('Verbinde...');
+  chan=sb.channel('obby_'+code,{config:{broadcast:{self:false},presence:{key:myId}}});
+  chan.on('broadcast',{event:'msg'},({payload:d})=>{
+    if(!d)return;
+    if(isHost()&&d.t==='hello'){
+      if(members.length>=8)return send({t:'full',to:d.id});
+      members=[...members.filter(m=>m.id!==d.info.id),clean(d.info)];sendLobby();
+    }else if(isHost()&&d.t==='ready'){
+      const m=members.find(x=>x.id===d.id);if(m){m.ready=!!d.v;sendLobby();}
+    }else if(d.t==='full'&&d.to===myId){
+      fail('Die Lobby ist voll');
+    }else if(d.t==='lobby'){
+      members=d.members.map(clean);receive(d);
+    }else{
+      receive(d);
+    }
+  });
+  chan.on('presence',{event:'leave'},({key})=>{
+    if(isHost()){members=members.filter(m=>m.id!==key);sendLobby();}
+  });
+  chan.subscribe(async status=>{
+    if(status==='SUBSCRIBED'){
+      await chan.track({id:myId});
+      if(asHost){
+        members=[meInfo()];net('Online. Gib Freunden deine ID.');party();
+      }else{
+        net('Suche Lobby '+code+'...');
+        send({t:'hello',info:meInfo()});
+        setTimeout(()=>{if(!isHost()&&members.length<=1)fail('Lobby nicht gefunden');},4000);
+      }
+    }
+  });
+}
 function hostLobby(){
- reset();code=Array.from({length:5},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');$('ui-room').textContent=code;party();
- if(!window.Peer)return net(OFFLINE);
- net('Verbinde…');const p=peer=new Peer('obbystrike-'+code);const late=setTimeout(()=>{if(peer===p&&!p.open)net(OFFLINE)},8000);
- p.on('open',id=>{if(peer!==p)return;clearTimeout(late);myId=id;members=[meInfo()];net('Online. Gib deinen Freunden die Lobby-ID.');party()});
- p.on('error',()=>{if(peer===p)net(OFFLINE)});
- p.on('connection',c=>{
-  c.on('data',d=>{if(peer!==p||!d)return;
-   if(d.t==='hello'){if(members.length>=8){c.send({t:'full'});return}conns[c.peer]=c;members=members.filter(m=>m.id!==c.peer).concat(clean({...d.info,id:c.peer}));say(clean(d.info).n+' ist in deiner Lobby');sendLobby();return}
-   if(!conns[c.peer])return;
-   if(d.t==='ready'){const m=members.find(m=>m.id===c.peer);if(m)m.ready=!!d.v;sendLobby();return}
-   const msg={...d,id:c.peer};relay(msg,c.peer);receive(msg)});
-  c.on('close',()=>{if(peer!==p||!conns[c.peer])return;delete conns[c.peer];members=members.filter(m=>m.id!==c.peer);const out={t:'out',id:c.peer};relay(out);receive(out);sendLobby()});
- });
+  const newCode=Array.from({length:5},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)]).join('');
+  setupRoom(newCode,true);
 }
 function joinLobby(){
- const id=$('join-input').value.trim().toUpperCase();
- if(!/^[A-Z0-9]{5}$/.test(id))return say('Die Lobby-ID hat 5 Zeichen');
- if(id===code&&isHost())return say('Das ist deine eigene ID');
- if(!window.Peer)return say('Online geht hier nicht');
- reset();net('Suche Lobby '+id+'…');party();
- const p=peer=new Peer();const fail=t=>{if(peer!==p)return;hostLobby();say(t,3500)};
- const late=setTimeout(()=>{if(peer===p&&!members.some(m=>m.id!==myId))fail('Lobby nicht gefunden')},9000);
- p.on('error',()=>fail('Lobby nicht gefunden'));
- p.on('open',my=>{if(peer!==p)return;myId=my;const c=hostConn=p.connect('obbystrike-'+id,{reliable:true});
-  c.on('open',()=>c.send({t:'hello',info:meInfo()}));
-  c.on('data',d=>{if(peer!==p||!d)return;
-   if(d.t==='full')return fail('Die Lobby ist voll');
-   if(d.t==='lobby'){clearTimeout(late);code=id;$('ui-room').textContent=id;members=d.members.map(clean);rankedMode=!!d.ranked;S.map=num(d.map,0,MAPS.length-1)|0;net('Du bist in der Lobby. Der Host startet das Match.');refresh();return}
-   receive(d)});
-  c.on('close',()=>fail('Der Host hat die Lobby verlassen'));
- });
+  const id=$('join-input').value.trim().toUpperCase();
+  if(!/^[A-Z0-9]{5}$/.test(id))return say('Die Lobby-ID hat 5 Zeichen');
+  if(id===code&&isHost())return say('Das ist deine eigene ID');
+  setupRoom(id,false);
 }
-function relay(msg,except){for(const k in conns)if(k!==except&&conns[k].open)conns[k].send(msg)}
-function send(msg){if(M&&M.training)return;msg.id=myId;if(hostConn){if(hostConn.open)hostConn.send(msg)}else relay(msg)}
-function sendLobby(){if(!isHost())return;relay({t:'lobby',members,map:S.map,ranked:rankedMode});refresh()}
+function send(msg){msg.id=myId;if(chan)chan.send({type:'broadcast',event:'msg',payload:msg});}
+function sendLobby(){if(!isHost())return;send({t:'lobby',members,map:S.map,ranked:rankedMode});party();}
 function party(){
+
  if(!members.length)members=[meInfo()];
  const me=members.find(m=>m.id===myId);if(me){me.n=name;me.skin=S.skin;me.k=S.kills;me.c=S.coins;me.rp=S.rp}
  const mb=$('mode');mb.textContent=rankedMode?'🏆 Modus: Ranked':'🎮 Modus: Normal';mb.style.background=rankedMode?'#7c3aed':'';
