@@ -23,7 +23,86 @@ document.head.appendChild(s);
       border-radius: 12px; text-align: center; width: 390px;
       box-shadow: 0 15px 40px rgba(0,0,0,0.75);
     }
-    input {
+    input {let busy = false;
+
+async function login(create) {
+  if (busy) return;
+
+  const username = $('username-input').value.trim();
+  const password = $('password-input').value;
+  const error = $('login-error');
+
+  if (username.length < 2) {
+    error.textContent = 'Der Name braucht mindestens 2 Zeichen.';
+    return;
+  }
+
+  if (password.length < 4) {
+    error.textContent = 'Das Passwort braucht mindestens 4 Zeichen.';
+    return;
+  }
+
+  busy = true;
+  error.textContent = 'Bitte warten ...';
+
+  try {
+    const allAccounts = accounts();
+    const key = 'u:' + username.toLowerCase();
+
+    if (create) {
+      if (allAccounts[key]) {
+        error.textContent = 'Diesen Namen gibt es schon. Bitte anmelden.';
+        return;
+      }
+
+      const salt = Math.random().toString(36).slice(2);
+      const data = fresh();
+
+      allAccounts[key] = {
+        name: username,
+        salt: salt,
+        hash: await hash(salt + password),
+        data: data
+      };
+
+      store(allAccounts);
+    } else {
+      if (!allAccounts[key]) {
+        error.textContent = 'Konto nicht gefunden. Bitte erstelle ein Konto.';
+        return;
+      }
+
+      const user = allAccounts[key];
+
+      if (await hash(user.salt + password) !== user.hash) {
+        error.textContent = 'Falsches Passwort.';
+        return;
+      }
+    }
+
+    const user = accounts()[key];
+
+    acc = key;
+    name = user.name;
+    S = Object.assign(fresh(), user.data || {});
+
+    $('password-input').value = '';
+    error.textContent = '';
+
+    if (name === 'ccLion') {
+      $('dev-modal').classList.remove('hidden');
+      $('dev-code-input').focus();
+    } else {
+      enter();
+    }
+
+  } catch (e) {
+    console.error('Anmeldefehler:', e);
+    error.textContent = 'Fehler: ' + (e.message || 'Anmeldung fehlgeschlagen');
+  } finally {
+    busy = false;
+  }
+}
       width: 100%; padding: 12px; margin: 10px 0;
       background: #0f1420; border: 2px solid #3b82f6;
       border-radius: 6px; color: white; font-size: 15px; text-align: center;
