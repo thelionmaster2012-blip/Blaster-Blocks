@@ -595,7 +595,8 @@ const clean=m=>({id:String(m.id),n:String(m.n||'Spieler').slice(0,16),skin:num(m
 const pid=k=>'obbystrike-'+k;
 /* Eigener TURN-Server (für Verbindungen zwischen verschiedenen Netzen), Format:
    {urls:'turn:server:port',username:'...',credential:'...'} */
-const TURN_SERVERS=[];
+const TURN_SERVERS=[{urls:'turn:global.relay.metered.ca:80',username:'5366ef0ce8c0acbd65b2042e',credential:'sUQuIff+0ruEpTql'},{urls:'turn:global.relay.metered.ca:80?transport=tcp',username:'5366ef0ce8c0acbd65b2042e',credential:'sUQuIff+0ruEpTql'},{urls:'turn:global.relay.metered.ca:443',username:'5366ef0ce8c0acbd65b2042e',credential:'sUQuIff+0ruEpTql'},{urls:'turns:global.relay.metered.ca:443?transport=tcp',username:'5366ef0ce8c0acbd65b2042e',credential:'sUQuIff+0ruEpTql'}];
+
 const isKey=k=>/^[A-Z0-9]{6}$/.test(k);
 const newKey=()=>Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');
 const cut=n=>String(n||'Spieler').slice(0,16);
